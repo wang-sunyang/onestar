@@ -1,0 +1,129 @@
+# author-check —— 仓库级提交身份校验（试点模板，默认非阻断）
+#
+# 目的：把「唯一权威身份」从文档约束升级为机器门禁。只读取提交元数据，
+#      不改写历史、不重写 SHA、不需要任何 secret。
+#
+# 使用方式（试点仓库：moltdisk / onestar / jvct-new-campus-visualization）
+#   1. 复制到目标仓库 .github/workflows/author-check.yml
+#   2. 先不要加入分支保护（保持非 required），观察 3~5 个 PR
+#   3. 观察期无噪音后，再加入 branch protection 的 required checks
+#
+# 判定口径：以邮箱为主键（noreply 邮箱由 GitHub 签发、不可伪造），名字只做规范提示。
+# 允许的身份：
+#   - Wang Sunyang / 王孙阳 <223229607+wang-sunyang@users.noreply.github.com>（唯一权威，两个显示名都放行）
+#   - 任何 *[bot] / *[bot]@users.noreply.github.com（dependabot、github-actions 等自动化）
+#   - GitHub <noreply@github.com>（网页提交与 squash merge 的平台身份，无法伪造）
+
+name: author-check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: author-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-identity:
+    name: verify commit identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (full history for the PR range)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify author and committer on new commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OK_NAME: Wang Sunyang
+          OK_NAME_ALT: 王孙阳
+          OK_EMAIL: 223229607+wang-sunyang@users.noreply.github.com
+        run: |
+          set -euo pipefail
+
+          if [ -z "${BASE_SHA}" ] || [ -z "${HEAD_SHA}" ]; then
+            echo "非 pull_request 事件（无 base/head），跳过校验。"
+            exit 0
+          fi
+
+          range="${BASE_SHA}..${HEAD_SHA}"
+          total=$(git rev-list --count "$range")
+          echo "PR 新增/更新提交数：${total}"
+
+          # 判定以邮箱为主键：noreply 邮箱由 GitHub 签发，不可伪造。
+          # 名字只做「规范提示」——squash merge 时 author 名会取账号显示名，不受控。
+          allowed_email() {
+            case "$1" in
+              "${OK_EMAIL}") return 0 ;;
+              "noreply@github.com") return 0 ;;
+              *"[bot]@users.noreply.github.com") return 0 ;;
+            esac
+            return 1
+          }
+
+          canonical_name() {
+            case "$1" in
+              "${OK_NAME}"|"${OK_NAME_ALT}") return 0 ;;
+              "GitHub") return 0 ;;
+              *"[bot]") return 0 ;;
+            esac
+            return 1
+          }
+
+          allowed_identity() {
+            allowed_email "$2" || return 1
+            case "$2" in
+              "${OK_EMAIL}") canonical_name "$1" || return 0 ;;   # 名不符只提示，不判失败
+            esac
+            return 0
+          }
+
+          bad=0
+          printf '%-12s %-10s %-28s %-50s %s\n' COMMIT ROLE NAME EMAIL STATUS
+          while IFS=$'\t' read -r sha an ae cn ce; do
+            short=$(printf '%s' "$sha" | cut -c1-10)
+            if allowed_identity "$an" "$ae"; then
+              printf '%-12s %-10s %-28s %-50s %s\n' "$short" author "$an" "$ae" "ok"
+              canonical_name "$an" || echo "::warning title=显示名与规范不同::${short} author 显示名为 ${an}，邮箱合规；如需统一请改 GitHub 账号 Display name"
+            else
+              printf '%-12s %-10s %-28s %-50s %s\n' "$short" author "$an" "$ae" "FAIL"
+              bad=1
+              echo "::error title=署名不合规::${short} 的 author 为 ${an} <${ae}>"
+            fi
+            if allowed_identity "$cn" "$ce"; then
+              printf '%-12s %-10s %-28s %-50s %s\n' "$short" committer "$cn" "$ce" "ok"
+            else
+              printf '%-12s %-10s %-28s %-50s %s\n' "$short" committer "$cn" "$ce" "FAIL"
+              bad=1
+              echo "::error title=署名不合规::${short} 的 committer 为 ${cn} <${ce}>"
+            fi
+          done < <(git log --format='%H%x09%an%x09%ae%x09%cn%x09%ce' "$range")
+
+          if [ "$bad" -ne 0 ]; then
+            {
+              echo "### 提交身份校验未通过"
+              echo ""
+              echo "唯一允许的身份：\`Wang Sunyang <223229607+wang-sunyang@users.noreply.github.com>\`"
+              echo ""
+              echo "请在本机执行（见仓库 AGENTS.md 第二节）："
+              echo ""
+              echo "\`\`\`bash"
+              echo 'git config --global user.name "Wang Sunyang"'
+              echo 'git config --global user.email "223229607+wang-sunyang@users.noreply.github.com"'
+              echo "git config --global user.useConfigOnly true"
+              echo "\`\`\`"
+              echo ""
+              echo "不要通过改写已推送历史来『修复』本检查；新提交使用正确身份即可。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "全部提交的 author / committer 均为合规身份。"
