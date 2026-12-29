@@ -1,0 +1,54 @@
+name: change-policy
+
+# 变更策略门禁的实现。规则事实源是 docs/engineering/change-policy.md，
+# 本 workflow 只负责执行，不定义规则，也不修改分支保护。
+# required check 需维护者在仓库设置中自行勾选；本文件不代做该配置。
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: change-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  change-policy:
+    name: change policy gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare PR body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/change-policy"
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/change-policy/pr-body.md"
+          echo "PR 正文 $(wc -c < "$RUNNER_TEMP/change-policy/pr-body.md") 字节"
+
+      - name: Check changeset declaration
+        run: bash scripts/check-changeset.sh "$RUNNER_TEMP/change-policy/pr-body.md"
+
+      - name: PR size reminder
+        # 只提醒，不阻断：脚本不带 --strict 时退出码恒为 0
+        run: |
+          git fetch --no-tags origin "${{ github.base_ref }}" || true
+          BASE_REF="origin/${{ github.base_ref }}" bash scripts/pr-size-check.sh
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### 变更策略门禁"
+            echo ""
+            echo "- 规则事实源：\`docs/engineering/change-policy.md\` 第二、三、四节"
+            echo "- 本 workflow 仅执行检查，不修改分支保护与门禁阈值"
+            echo "- 失败时按日志中的 [FAIL] 逐条修 PR 描述或补齐版本改动"
+          } >> "$GITHUB_STEP_SUMMARY"
