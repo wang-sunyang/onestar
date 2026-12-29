@@ -88,7 +88,7 @@ if [ "$CLS" = "A" ]; then
   if git rev-parse --git-dir >/dev/null 2>&1 && git rev-parse --verify -q origin/main >/dev/null 2>&1; then
     CHANGED="$(git diff --name-only origin/main...HEAD 2>/dev/null || true)"
     if [ -n "$CHANGED" ]; then
-      NON_GOV="$(printf '%s\n' "$CHANGED" | grep -Ev '^(docs/|\.github/|README\.md$|README\.zh-CN\.md$|CONTRIBUTING\.md$|GOVERNANCE\.md$|AGENTS\.md$|AUTHORS\.md$|\.mailmap$|LICENSE$|TRADEMARK\.md$)' || true)"
+      NON_GOV="$(printf '%s\n' "$CHANGED" | grep -Ev '^(docs/|scripts/|\.github/|README\.md$|README\.zh-CN\.md$|CONTRIBUTING\.md$|GOVERNANCE\.md$|AGENTS\.md$|AUTHORS\.md$|\.mailmap$|LICENSE$|TRADEMARK\.md$)' || true)"
       if [ -n "$NON_GOV" ]; then
         fail "声明为 A 治理类，但含非治理路径改动："
         printf '%s\n' "$NON_GOV" | sed 's/^/       /' >&2

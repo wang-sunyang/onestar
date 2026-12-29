@@ -28,7 +28,9 @@
 
 | 级别 | 判定 | 必须做的事 |
 |---|---|---|
-| A 治理类 | 只动 `docs/**`、`.github/**`、`README.md`、`README.zh-CN.md`、`CONTRIBUTING.md`、`GOVERNANCE.md`、`AGENTS.md`、`AUTHORS.md`、`.mailmap`、`LICENSE`、`TRADEMARK.md` | 不需改版本号；需通过文档门禁（见第四节） |
+| A 治理类 | 只动 `docs/**`、`.github/**`、`scripts/**`、`README.md`、`README.zh-CN.md`、`CONTRIBUTING.md`、`GOVERNANCE.md`、`AGENTS.md`、`AUTHORS.md`、`.mailmap`、`LICENSE`、`TRADEMARK.md` | 不需改版本号；需通过文档门禁（见第四节） |
+> `scripts/**` 指治理脚本（变更门禁、大小提醒、生成物校验等），归 A 治理类。产品代码或构建产物不得放入 `scripts/` 规避分类；放入即视为分类错误，由评审驳回。
+
 | B 内部改动 | 动 `java/**`、`jni/**`、`res/**`、`AndroidManifest.xml`、`build.sh`、`test.sh`、`tools/**`，但不改变对外可观察行为 | 需在 PR 描述写清「为什么不是行为变更」；`test.sh` 必须通过；若声明 `no-changeset`，须由维护者写入确认行 |
 | C 功能改动 | 引入新的可演示能力，或改变既有行为 | 必须更新 `CHANGELOG.md`，`versionName` 按语义递增、`versionCode` 手动 +1 |
 | D 破坏性改动 | 改变存储格式且不向后兼容、提高 `minSdk`、移除或替换语言、更换签名证书、改变 ABI 产物集合 | 必须先写 ADR，附迁移说明与回滚方式；独立 PR，不得与 C 混提 |
